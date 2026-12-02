@@ -8,3 +8,12 @@
 - Configured the virtual environment.
 - Installed poke-env 0.17.0.
 - Configured requirements.txt.
+
+## Phase 2 - First functional AI
+
+- Configured the local Pokémon Showdown server.
+- Developed the GanonPlayer agent.
+- Implemented basic strategic decision-making.
+- Completed the first battle against Ganon-AI.
+- Implemented persistent learning memory.
+- Developed the automatic training script.
