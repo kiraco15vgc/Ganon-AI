@@ -17,3 +17,29 @@
 - Completed the first battle against Ganon-AI.
 - Implemented persistent learning memory.
 - Developed the automatic training script.
+
+## Phase 3 - Automatic training and analytics
+
+- Completed the first 100 automated battles.
+- Verified persistent learning and weight updates.
+- Implemented battle statistics tracking.
+- Implemented automatic replay storage by format.
+- Developed a real-time training dashboard.
+- Integrated an advanced damage estimation system.
+
+## Phase 4 - Analytics and battle improvements
+
+- Implemented automatic battle statistics.
+- Implemented replay storage by battle format.
+- Created a replay index.
+- Developed a real-time training dashboard.
+- Integrated an advanced damage estimation system.
+
+## Phase 5 - Strategic knowledge and model evaluation
+
+- Expanded the learning system from 8 to 11 parameters.
+- Implemented status effects, stat boosts and move priority.
+- Developed independent model evaluation.
+- Balanced strategic decision weights.
+- Implemented model checkpoints.
+- Implemented automatic candidate evaluation and rollback.

@@ -9,6 +9,14 @@ from poke_env.player.battle_order import DoubleBattleOrder
 from ganon_ai.metrics import save_statistics
 from ganon_ai.replays import save_battle_replay
 from ganon_ai.damage import evaluate_damage
+from ganon_ai.knowledge import evaluate_status
+from ganon_ai.knowledge import evaluate_boosts
+from ganon_ai.knowledge import evaluate_priority
+from ganon_ai.knowledge import evaluate_status
+from ganon_ai.knowledge import evaluate_boosts
+from ganon_ai.knowledge import evaluate_priority
+
+
 class GanonPlayer(Player):
 
     def __init__(self, **kwargs):
@@ -25,7 +33,8 @@ class GanonPlayer(Player):
 
         self.weights = np.array([
             2.5, 0.6, -2.0, 0.5,
-            0.5, 0.8, -0.5, -0.3
+            0.5, 0.8, -0.5, -0.3,
+            1.2, 0.8, 0.7
         ])
 
         self.learning_rate = 0.03
@@ -46,6 +55,15 @@ class GanonPlayer(Player):
             )
 
             self.weights = np.array(data["weights"])
+
+            if len(self.weights) == 8:
+                self.weights = np.append(
+                    self.weights, [1.2, 0.8, 0.7]
+                )
+
+            elif len(self.weights) == 10:
+                self.weights = np.append(self.weights, 0.7)
+
             self.games = data["games"]
             self.wins = data["wins"]
 
@@ -95,7 +113,7 @@ class GanonPlayer(Player):
 
     def evaluate_order(self, battle, order, slot):
 
-        features = np.zeros(8)
+        features = np.zeros(11)
 
         action = order.order
         pokemon = battle.active_pokemon[slot]
@@ -125,7 +143,6 @@ class GanonPlayer(Player):
                 targets = opponents
 
             for target in targets:
-
                 if target and not target.fainted:
 
                     damage = evaluate_damage(
@@ -138,6 +155,18 @@ class GanonPlayer(Player):
                         damage
                         * (1 - target.current_hp_fraction)
                     )
+
+                    features[8] += evaluate_status(
+                        action, target
+                    )
+
+                    features[10] += evaluate_priority(
+                        action, target
+                    )
+
+            features[9] = evaluate_boosts(
+                action, pokemon, targets
+            )
 
             if order.move_target < 0 and power > 0:
 
