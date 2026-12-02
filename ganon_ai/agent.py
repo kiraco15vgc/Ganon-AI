@@ -6,8 +6,9 @@ import numpy as np
 from poke_env.battle import Move, Pokemon, Target
 from poke_env.player import Player
 from poke_env.player.battle_order import DoubleBattleOrder
-
-
+from ganon_ai.metrics import save_statistics
+from ganon_ai.replays import save_battle_replay
+from ganon_ai.damage import evaluate_damage
 class GanonPlayer(Player):
 
     def __init__(self, **kwargs):
@@ -127,11 +128,8 @@ class GanonPlayer(Player):
 
                 if target and not target.fainted:
 
-                    damage = (
-                        power
-                        * stab
-                        * action.accuracy
-                        * target.damage_multiplier(action)
+                    damage = evaluate_damage(
+                        battle, pokemon, target, action
                     )
 
                     features[0] += damage
@@ -282,6 +280,17 @@ class GanonPlayer(Player):
             )
 
         self.save_memory()
+        save_statistics(
+            self.games,
+            self.wins,
+            battle.won
+        )
+        save_battle_replay(
+            battle,
+            self.format,
+            self.games
+        )
+
 
         win_rate = self.wins / self.games * 100
 

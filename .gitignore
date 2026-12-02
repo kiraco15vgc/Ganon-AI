@@ -224,3 +224,7 @@ __marimo__/
 
 # Ganon-AI training memory
 models/ganon_memory.json
+# Ganon-AI generated files
+models/ganon_memory.json
+replays/
+data/training_history.csv
