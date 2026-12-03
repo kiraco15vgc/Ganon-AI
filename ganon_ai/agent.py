@@ -12,10 +12,10 @@ from ganon_ai.damage import evaluate_damage
 from ganon_ai.knowledge import evaluate_status
 from ganon_ai.knowledge import evaluate_boosts
 from ganon_ai.knowledge import evaluate_priority
-from ganon_ai.knowledge import evaluate_status
-from ganon_ai.knowledge import evaluate_boosts
-from ganon_ai.knowledge import evaluate_priority
-
+from ganon_ai.reward import battle_value
+from ganon_ai.strategy import danger_level
+from ganon_ai.strategy import contextual_effects
+from ganon_ai.tactical import knockout_before_attack
 
 class GanonPlayer(Player):
 
@@ -38,7 +38,12 @@ class GanonPlayer(Player):
         ])
 
         self.learning_rate = 0.03
+        self.gamma = 0.97
+        self.turn_reward_scale = 0.15
         self.temperature = 0.5
+        self.contextual_switches = True
+        self.contextual_moves = True
+        self.tactical_enabled = True
 
         self.history = {}
         self.games = 0
@@ -164,9 +169,39 @@ class GanonPlayer(Player):
                         action, target
                     )
 
+                    if self.tactical_enabled:
+
+                        ko = knockout_before_attack(
+                            battle,
+                            pokemon,
+                            target,
+                            action
+                        )
+
+                        features[1] += ko
+                    if self.tactical_enabled:
+
+                        ko = knockout_before_attack(
+                            battle,
+                            pokemon,
+                            target,
+                            action
+                        )
+
+                        features[1] += ko
+
             features[9] = evaluate_boosts(
                 action, pokemon, targets
             )
+            if self.contextual_moves:
+
+                features[8], features[9] = contextual_effects(
+                    action,
+                    pokemon,
+                    opponents,
+                    features[8],
+                    features[9]
+                )
 
             if order.move_target < 0 and power > 0:
 
@@ -207,21 +242,41 @@ class GanonPlayer(Player):
 
         elif isinstance(action, Pokemon):
 
-            new_threat = self.estimate_threat(
-                action, opponents
-            )
+            if self.contextual_switches:
 
-            if pokemon and not pokemon.fainted:
-
-                old_threat = self.estimate_threat(
-                    pokemon, opponents
+                new_danger = min(
+                    danger_level(action, opponents), 2.0
                 )
 
-                features[5] = old_threat - new_threat
+                if pokemon and not pokemon.fainted:
+
+                    old_danger = min(
+                        danger_level(pokemon, opponents), 2.0
+                    )
+
+                    features[5] = old_danger - new_danger
+
+                else:
+
+                    features[5] = -new_danger
 
             else:
 
-                features[5] = -new_threat
+                new_threat = self.estimate_threat(
+                    action, opponents
+                )
+
+                if pokemon and not pokemon.fainted:
+
+                    old_threat = self.estimate_threat(
+                        pokemon, opponents
+                    )
+
+                    features[5] = old_threat - new_threat
+
+                else:
+
+                    features[5] = -new_threat
 
             features[6] = 1
 
@@ -269,7 +324,9 @@ class GanonPlayer(Player):
 
         self.history.setdefault(
             battle.battle_tag, []
-        ).append(gradient)
+        ).append(
+            (gradient, battle_value(battle))
+        )
 
         return orders[choice]
 
@@ -290,23 +347,44 @@ class GanonPlayer(Player):
 
             reward = 0
 
-        gradients = self.history.pop(
-            battle.battle_tag, []
-        )
+        history = self.history.pop(battle.battle_tag, [])
 
-        if gradients:
+        if history:
 
-            update = np.mean(gradients, axis=0)
+            final_value = battle_value(battle)
 
-            self.weights += (
-                self.learning_rate
-                * reward
-                * update
-            )
+            discounted_reward = 0.0
+            next_value = final_value
 
-            self.weights = np.clip(
-                self.weights, -5, 5
-            )
+            updates = []
+
+            for i in reversed(range(len(history))):
+
+                gradient, previous_value = history[i]
+
+                turn_reward = (
+                    next_value - previous_value
+                ) * self.turn_reward_scale
+
+                if i == len(history) - 1:
+                    turn_reward += reward
+
+                discounted_reward = (
+                    turn_reward
+                    + self.gamma * discounted_reward
+                )
+
+                updates.append(
+                    gradient * discounted_reward
+                )
+
+                next_value = previous_value
+
+            update = np.mean(updates, axis=0)
+
+            self.weights += self.learning_rate * update
+
+            self.weights = np.clip(self.weights, -5, 5)
 
         self.save_memory()
         save_statistics(

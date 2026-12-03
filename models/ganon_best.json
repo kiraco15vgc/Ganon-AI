@@ -14,7 +14,7 @@
     ],
     "games": 226,
     "wins": 102,
-    "evaluation_win_rate": 50.0,
+    "evaluation_win_rate": 55.00000000000001,
     "evaluation_battles": 200,
     "version": "balanced_v1"
 }

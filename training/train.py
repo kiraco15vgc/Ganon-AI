@@ -27,7 +27,7 @@ async def train():
 
     await ganon.battle_against(
         opponent,
-        n_battles=5
+        n_battles=500
     )
 
     print("Entrenamiento finalizado")
