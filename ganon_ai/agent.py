@@ -71,6 +71,19 @@ class GanonPlayer(Player):
 
             self.games = data["games"]
             self.wins = data["wins"]
+            config = data.get("configuration", {})
+
+            self.contextual_switches = config.get(
+                "contextual_switches", self.contextual_switches
+            )
+
+            self.contextual_moves = config.get(
+                "contextual_moves", self.contextual_moves
+            )
+
+            self.tactical_enabled = config.get(
+                "tactical_enabled", self.tactical_enabled
+            )
 
             print("Memoria recuperada")
             print("Combates anteriores:", self.games)
@@ -80,14 +93,18 @@ class GanonPlayer(Player):
         data = {
             "weights": self.weights.tolist(),
             "games": self.games,
-            "wins": self.wins
+            "wins": self.wins,
+            "configuration": {
+                "contextual_switches": self.contextual_switches,
+                "contextual_moves": self.contextual_moves,
+                "tactical_enabled": self.tactical_enabled
+            }
         }
 
         self.memory.write_text(
             json.dumps(data, indent=4),
             encoding="utf-8"
         )
-
     def estimate_threat(self, pokemon, opponents):
 
         threat = 0.0

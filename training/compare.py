@@ -1,6 +1,8 @@
 
+
 import asyncio
 import json
+import sys
 import numpy as np
 
 from pathlib import Path
@@ -18,8 +20,14 @@ BEST = MODELS / "ganon_best.json"
 BATTLES = 200
 MIN_IMPROVEMENT = 10.0
 
+DEFAULT_CONFIG = {
+    "contextual_switches": True,
+    "contextual_moves": True,
+    "tactical_enabled": True
+}
 
-async def evaluate(name, weights):
+
+async def evaluate(name, data, battles):
 
     ganon = EvaluationPlayer(
         account_configuration=AccountConfiguration(
@@ -29,7 +37,17 @@ async def evaluate(name, weights):
         max_concurrent_battles=1
     )
 
-    ganon.weights = np.array(weights, dtype=float)
+    ganon.weights = np.array(
+        data["weights"], dtype=float
+    )
+
+    config = data.get(
+        "configuration", DEFAULT_CONFIG
+    )
+
+    ganon.contextual_switches = config["contextual_switches"]
+    ganon.contextual_moves = config["contextual_moves"]
+    ganon.tactical_enabled = config["tactical_enabled"]
 
     opponent = SimpleHeuristicsPlayer(
         account_configuration=AccountConfiguration(
@@ -39,53 +57,73 @@ async def evaluate(name, weights):
         max_concurrent_battles=1
     )
 
-    print("Evaluando:", name)
+    print("\nEvaluando:", name)
+    print("Configuracion:", config)
 
-    for i in range(BATTLES):
+    for i in range(battles):
 
         await ganon.battle_against(
             opponent, n_battles=1
         )
 
-        if (i + 1) % 10 == 0:
+        if (i + 1) % 10 == 0 or i + 1 == battles:
+
+            wins = ganon.n_won_battles
+            rate = wins / (i + 1) * 100
 
             print(
-                f"{name}: {i + 1}/{BATTLES} | "
-                f"Victorias: {ganon.n_won_battles}"
+                f"{name}: {i + 1}/{battles} | "
+                f"Victorias: {wins} | "
+                f"Win rate: {rate:.2f}%"
             )
 
-    if ganon.n_finished_battles != BATTLES:
+    if ganon.n_finished_battles != battles:
         raise RuntimeError("Evaluacion incompleta")
 
-    return ganon.n_won_battles / BATTLES * 100
+    return ganon.n_won_battles / battles * 100
 
 
 async def main():
 
-    current = json.loads(
-        MEMORY.read_text(encoding="utf-8")
-    )
+    test_mode = "--test" in sys.argv
+    battles = 5 if test_mode else BATTLES
 
     best = json.loads(
         BEST.read_text(encoding="utf-8")
     )
 
+    current = json.loads(
+        MEMORY.read_text(encoding="utf-8")
+    )
+
+    current.setdefault(
+        "configuration", DEFAULT_CONFIG.copy()
+    )
+
     best_rate = await evaluate(
-        "GanonBestEval", best["weights"]
+        "GanonBest", best, battles
     )
 
     current_rate = await evaluate(
-        "GanonCandEval", current["weights"]
+        "GanonCandidate", current, battles
     )
 
     print("\n====== GANON-AI COMPARISON ======")
-
     print(f"Mejor version: {best_rate:.2f}%")
     print(f"Candidata: {current_rate:.2f}%")
 
-    date = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if test_mode:
+        print("Prueba finalizada. Memoria intacta.")
+        return
+
+    date = datetime.now().strftime(
+        "%Y%m%d_%H%M%S_%f"
+    )
 
     backup = MODELS / f"ganon_candidate_{date}.json"
+
+    current["evaluation_win_rate"] = current_rate
+    current["evaluation_battles"] = battles
 
     backup.write_text(
         json.dumps(current, indent=4),
@@ -95,19 +133,17 @@ async def main():
     if current_rate >= best_rate + MIN_IMPROVEMENT:
 
         best = current.copy()
-
-        best["evaluation_win_rate"] = current_rate
-        best["evaluation_battles"] = BATTLES
         best["version"] = date
+        best_rate = current_rate
 
         print("Nueva mejor version aceptada")
 
     else:
 
-        best["evaluation_win_rate"] = best_rate
-        best["evaluation_battles"] = BATTLES
-
         print("Se conserva la mejor version anterior")
+
+    best["evaluation_win_rate"] = best_rate
+    best["evaluation_battles"] = battles
 
     BEST.write_text(
         json.dumps(best, indent=4),
@@ -116,12 +152,20 @@ async def main():
 
     current["weights"] = best["weights"]
 
+    current["configuration"] = best.get(
+        "configuration", DEFAULT_CONFIG
+    ).copy()
+
+    current.pop("evaluation_win_rate", None)
+    current.pop("evaluation_battles", None)
+
     MEMORY.write_text(
         json.dumps(current, indent=4),
         encoding="utf-8"
     )
 
-    print("Mejores pesos preparados para entrenar")
+    print("Mejores pesos recuperados")
+    print("Mejor configuracion recuperada")
     print("Historial de entrenamiento conservado")
 
 

@@ -228,3 +228,5 @@ models/ganon_memory.json
 models/ganon_memory.json
 replays/
 data/training_history.csv
+models/ganon_candidate_*.json
+models/ganon_best_backup_*.json

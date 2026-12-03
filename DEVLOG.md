@@ -43,3 +43,22 @@
 - Balanced strategic decision weights.
 - Implemented model checkpoints.
 - Implemented automatic candidate evaluation and rollback.
+
+## Phase 6 - Contextual and tactical intelligence
+
+- Implemented turn-based reinforcement learning.
+- Implemented contextual switching.
+- Implemented contextual status and stat boost decisions.
+- Developed effective speed calculation.
+- Implemented knockout probability estimation.
+- Added unit tests for speed and tactical systems.
+- Completed 500 battles with all strategic systems enabled.
+- Achieved a 57.60% training session win rate.
+
+## Phase 7 - Global evaluation and model configuration
+
+- Implemented global model evaluation.
+- Added strategic configuration to model checkpoints.
+- Implemented configuration restoration.
+- Added safe comparison test mode.
+- Preserved training history and model candidates.
