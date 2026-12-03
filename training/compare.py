@@ -23,7 +23,8 @@ MIN_IMPROVEMENT = 10.0
 DEFAULT_CONFIG = {
     "contextual_switches": True,
     "contextual_moves": True,
-    "tactical_enabled": True
+    "tactical_enabled": True,
+    "coordination_enabled": False
 }
 
 
@@ -41,13 +42,13 @@ async def evaluate(name, data, battles):
         data["weights"], dtype=float
     )
 
-    config = data.get(
-        "configuration", DEFAULT_CONFIG
-    )
+    config = DEFAULT_CONFIG.copy()
+    config.update(data.get("configuration", {}))
 
     ganon.contextual_switches = config["contextual_switches"]
     ganon.contextual_moves = config["contextual_moves"]
     ganon.tactical_enabled = config["tactical_enabled"]
+    ganon.coordination_enabled = config["coordination_enabled"]
 
     opponent = SimpleHeuristicsPlayer(
         account_configuration=AccountConfiguration(
@@ -96,9 +97,16 @@ async def main():
         MEMORY.read_text(encoding="utf-8")
     )
 
-    current.setdefault(
-        "configuration", DEFAULT_CONFIG.copy()
-    )
+    best["configuration"] = {
+        **DEFAULT_CONFIG,
+        **best.get("configuration", {})
+    }
+
+    current["configuration"] = {
+        **DEFAULT_CONFIG,
+        "coordination_enabled": True,
+        **current.get("configuration", {})
+    }
 
     best_rate = await evaluate(
         "GanonBest", best, battles

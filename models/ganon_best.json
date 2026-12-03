@@ -14,12 +14,13 @@
     ],
     "games": 226,
     "wins": 102,
-    "evaluation_win_rate": 62.5,
+    "evaluation_win_rate": 61.0,
     "evaluation_battles": 200,
     "version": "complete_v1",
     "configuration": {
         "contextual_switches": true,
         "contextual_moves": true,
-        "tactical_enabled": true
+        "tactical_enabled": true,
+        "coordination_enabled": false
     }
 }

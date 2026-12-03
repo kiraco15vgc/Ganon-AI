@@ -16,6 +16,10 @@ from ganon_ai.reward import battle_value
 from ganon_ai.strategy import danger_level
 from ganon_ai.strategy import contextual_effects
 from ganon_ai.tactical import knockout_before_attack
+from ganon_ai.coordination import evaluate_coordination
+from ganon_ai.coordination import focus_fire_value
+from ganon_ai.coordination import ally_damage_adjustment
+from ganon_ai.coordination import support_value
 
 class GanonPlayer(Player):
 
@@ -44,6 +48,7 @@ class GanonPlayer(Player):
         self.contextual_switches = True
         self.contextual_moves = True
         self.tactical_enabled = True
+        self.coordination_enabled = True
 
         self.history = {}
         self.games = 0
@@ -84,6 +89,9 @@ class GanonPlayer(Player):
             self.tactical_enabled = config.get(
                 "tactical_enabled", self.tactical_enabled
             )
+            self.coordination_enabled = config.get(
+                "coordination_enabled", self.coordination_enabled
+            )
 
             print("Memoria recuperada")
             print("Combates anteriores:", self.games)
@@ -97,7 +105,8 @@ class GanonPlayer(Player):
             "configuration": {
                 "contextual_switches": self.contextual_switches,
                 "contextual_moves": self.contextual_moves,
-                "tactical_enabled": self.tactical_enabled
+                "tactical_enabled": self.tactical_enabled,
+                "coordination_enabled": self.coordination_enabled
             }
         }
 
@@ -308,18 +317,43 @@ class GanonPlayer(Player):
         if not orders:
             return self.choose_random_move(battle)
 
-        features = np.array([
+        combined_features = []
 
-            self.evaluate_order(
-                battle, order.first_order, 0
+        for order in orders:
+
+            values = (
+                self.evaluate_order(
+                    battle, order.first_order, 0
+                )
+                + self.evaluate_order(
+                    battle, order.second_order, 1
+                )
             )
 
-            + self.evaluate_order(
-                battle, order.second_order, 1
-            )
+            if self.coordination_enabled:
 
-            for order in orders
-        ])
+                values[3] += evaluate_coordination(
+                    battle, order
+                )
+
+                values[1] += focus_fire_value(
+                    battle, order
+                )
+
+                values[2] += ally_damage_adjustment(
+                    battle, order
+                )
+
+                damage_bonus, support_bonus = support_value(
+                    battle, order
+                )
+
+                values[0] += damage_bonus
+                values[3] += support_bonus
+
+            combined_features.append(values)
+
+        features = np.array(combined_features)
 
         scores = features @ self.weights
 
