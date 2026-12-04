@@ -8,7 +8,7 @@ from ganon_ai.tactical import knockout_probability
 from poke_env.battle import Pokemon
 from ganon_ai.strategy import estimated_hit
 from ganon_ai.speed import acts_first
-
+from ganon_ai.mechanics import telepathy_immunity
 
 PROTECT_MOVES = {
     "protect",
@@ -76,7 +76,7 @@ def protection_value(battle, order, ally_order, slot):
     opponents = battle.opponent_active_pokemon
 
     danger = min(
-        danger_level(pokemon, opponents), 2.0
+        danger_level(pokemon, opponents, battle), 2.0
     )
 
     success = protection_success(pokemon)
@@ -95,7 +95,7 @@ def protection_value(battle, order, ally_order, slot):
                 continue
 
             threat = min(
-                danger_level(pokemon, [rival]), 1.0
+                danger_level(pokemon, [rival], battle), 1.0
             )
 
             knockout = knockout_before_attack(
@@ -241,7 +241,11 @@ def ally_damage_adjustment(battle, order):
         ):
             continue
 
+        attacker = battle.active_pokemon[slot]
         ally = battle.active_pokemon[1 - slot]
+
+        if attacker is None or attacker.fainted:
+            continue
 
         power = move.base_power / 100
 
@@ -249,10 +253,14 @@ def ally_damage_adjustment(battle, order):
 
         if ally and not ally.fainted:
 
-            old_penalty = min(
-                5.0,
-                power * ally.damage_multiplier(move)
-            )
+            if not telepathy_immunity(
+                attacker, ally, move, battle
+            ):
+
+                old_penalty = min(
+                    5.0,
+                    power * ally.damage_multiplier(move)
+                )
 
         if isinstance(ally_order.order, Pokemon):
 
@@ -263,9 +271,16 @@ def ally_damage_adjustment(battle, order):
             adjustment -= old_penalty
             continue
 
-        effectiveness = ally.damage_multiplier(move)
+        if telepathy_immunity(
+            attacker, ally, move, battle
+        ):
+            new_penalty = 0.0
 
-        new_penalty = power * effectiveness
+        else:
+
+            effectiveness = ally.damage_multiplier(move)
+
+            new_penalty = power * effectiveness
 
         if is_protect(ally_order):
 
@@ -399,12 +414,12 @@ def support_value(battle, order):
 
                     ally_damage = estimated_hit(
                         rival, ally, attack.type,
-                        attack.base_power, physical
+                        attack.base_power, physical, battle, attack.id
                     )
 
                     own_damage = estimated_hit(
                         rival, pokemon, attack.type,
-                        attack.base_power, physical
+                        attack.base_power, physical, battle, attack.id
                     )
 
                     threats.append((

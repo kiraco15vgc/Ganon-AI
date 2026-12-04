@@ -230,3 +230,8 @@ replays/
 data/training_history.csv
 models/ganon_candidate_*.json
 models/ganon_best_backup_*.json
+models/ganon_phase6_input.json
+models/*.json.tmp
+data/evaluations/
+diagnostico_*.txt
+ganon_memory_*.json

@@ -20,6 +20,30 @@ from ganon_ai.coordination import evaluate_coordination
 from ganon_ai.coordination import focus_fire_value
 from ganon_ai.coordination import ally_damage_adjustment
 from ganon_ai.coordination import support_value
+from ganon_ai.mechanics import priority_blocked
+from ganon_ai.mechanics import telepathy_immunity
+from ganon_ai.mechanics import switch_ability_value
+from ganon_ai.mechanics import knockout_ability_value
+from ganon_ai.items import shell_bell_value
+from ganon_ai.strategy import estimate_stat
+from ganon_ai.items import item_boost_value
+from ganon_ai.mechanics import active_allies
+from ganon_ai.items import powder_blocked
+from ganon_ai.items import contact_damage_value
+from ganon_ai.items import life_orb_cost
+from ganon_ai.items import effective_accuracy
+from ganon_ai.items import orb_activation_value
+from ganon_ai.items import item_disruption_value
+from ganon_ai.survival import survival_factor
+from ganon_ai.fields import field_move_value, switch_field_value, terrain, grounded
+from poke_env.battle import Field
+from ganon_ai.switches import (
+    switch_offensive_value,
+    switch_entry_value,
+    switch_preservation_value,
+    repeated_switch_value
+)
+
 
 class GanonPlayer(Player):
 
@@ -49,8 +73,11 @@ class GanonPlayer(Player):
         self.contextual_moves = True
         self.tactical_enabled = True
         self.coordination_enabled = True
-
+        self.survival_enabled = True
+        self.switch_matchup_enabled = True
+        self.debug_switches = False
         self.history = {}
+        self.recent_switches = {}
         self.games = 0
         self.wins = 0
 
@@ -92,6 +119,8 @@ class GanonPlayer(Player):
             self.coordination_enabled = config.get(
                 "coordination_enabled", self.coordination_enabled
             )
+            self.survival_enabled = config.get("survival_enabled", self.survival_enabled)
+            self.switch_matchup_enabled = config.get("switch_matchup_enabled", self.switch_matchup_enabled)
 
             print("Memoria recuperada")
             print("Combates anteriores:", self.games)
@@ -106,14 +135,16 @@ class GanonPlayer(Player):
                 "contextual_switches": self.contextual_switches,
                 "contextual_moves": self.contextual_moves,
                 "tactical_enabled": self.tactical_enabled,
-                "coordination_enabled": self.coordination_enabled
+                "coordination_enabled": self.coordination_enabled,
+                "survival_enabled": self.survival_enabled,
+                "switch_matchup_enabled": self.switch_matchup_enabled
             }
         }
 
-        self.memory.write_text(
-            json.dumps(data, indent=4),
-            encoding="utf-8"
-        )
+        temporary = self.memory.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(data, indent=4), encoding="utf-8")
+        temporary.replace(self.memory)
+
     def estimate_threat(self, pokemon, opponents):
 
         threat = 0.0
@@ -141,10 +172,10 @@ class GanonPlayer(Player):
             threat += max(possible, default=0)
 
         return threat
-
     def evaluate_order(self, battle, order, slot):
 
         features = np.zeros(11)
+        expected_damage_hp = 0.0
 
         action = order.order
         pokemon = battle.active_pokemon[slot]
@@ -154,9 +185,13 @@ class GanonPlayer(Player):
 
             power = action.base_power / 100
 
-            stab = 1.5 if action.type in pokemon.types else 1
 
             targets = []
+            # Negative target positions refer to allies. Damaging them is not
+            # an offensive reward (special ally-trigger strategies are future work).
+            if order.move_target < 0 and power > 0:
+                features[2] += max(1.0, power)
+                return features
 
             if order.move_target in (1, 2):
 
@@ -164,6 +199,8 @@ class GanonPlayer(Player):
                     opponents[order.move_target - 1]
                 ]
 
+            elif action.id == "expandingforce" and terrain(battle) == Field.PSYCHIC_TERRAIN and grounded(pokemon, battle):
+                targets = opponents
             elif action.target in (
                 Target.ALL_ADJACENT,
                 Target.ALL_ADJACENT_FOES,
@@ -172,6 +209,26 @@ class GanonPlayer(Player):
             ):
 
                 targets = opponents
+            if order.move_target in (1, 2) and targets:
+
+                target = targets[0]
+
+                if target and not target.fainted:
+
+                    if (
+                        priority_blocked(
+                            pokemon, target, action, battle
+                        )
+                        or powder_blocked(
+                            pokemon, target, action, battle
+                        )
+                    ):
+
+                        features[0] = -1.0
+
+                        return features
+
+            
 
             for target in targets:
                 if target and not target.fainted:
@@ -181,6 +238,42 @@ class GanonPlayer(Player):
                     )
 
                     features[0] += damage
+                    features[8] += item_disruption_value(
+                        pokemon,
+                        target,
+                        action,
+                        damage,
+                        battle
+                    )
+                    if damage > 0:
+
+                        features[2] += (
+                            contact_damage_value(
+                                pokemon,
+                                target,
+                                action,
+                                battle
+                            )
+                            * effective_accuracy(
+                                pokemon,
+                                target,
+                                action,
+                                battle
+                            )
+                        )
+                    features[9] -= item_boost_value(
+                        target,
+                        damage,
+                        target.damage_multiplier(action),
+                        battle,
+                        [pokemon] + active_allies(
+                            pokemon, battle
+                        )
+                    )
+
+                    expected_damage_hp += (
+                        damage * estimate_stat(target, "hp")
+                    )
 
                     features[1] += (
                         damage
@@ -188,7 +281,10 @@ class GanonPlayer(Player):
                     )
 
                     features[8] += evaluate_status(
-                        action, target
+                        action,
+                        target,
+                        pokemon,
+                        battle
                     )
 
                     features[10] += evaluate_priority(
@@ -205,20 +301,22 @@ class GanonPlayer(Player):
                         )
 
                         features[1] += ko
-                    if self.tactical_enabled:
 
-                        ko = knockout_before_attack(
-                            battle,
-                            pokemon,
-                            target,
-                            action
+                        features[9] += (
+                            ko * knockout_ability_value(
+                                pokemon, battle
+                            )
                         )
+            if expected_damage_hp > 0:
+                features[2] += life_orb_cost(pokemon, action, battle)
+                features[3] += shell_bell_value(
+                    pokemon, expected_damage_hp / max(estimate_stat(pokemon, "hp"), 1), battle
+                )
 
-                        features[1] += ko
-
-            features[9] = evaluate_boosts(
-                action, pokemon, targets
+            features[9] += evaluate_boosts(
+                action, pokemon, targets, battle
             )
+
             if self.contextual_moves:
 
                 features[8], features[9] = contextual_effects(
@@ -226,7 +324,8 @@ class GanonPlayer(Player):
                     pokemon,
                     opponents,
                     features[8],
-                    features[9]
+                    features[9],
+                    battle
                 )
 
             if order.move_target < 0 and power > 0:
@@ -242,10 +341,14 @@ class GanonPlayer(Player):
 
                 if ally and not ally.fainted:
 
-                    features[2] += (
-                        power
-                        * ally.damage_multiplier(action)
-                    )
+                    if not telepathy_immunity(
+                        pokemon, ally, action, battle
+                    ):
+
+                        features[2] += (
+                            power
+                            * ally.damage_multiplier(action)
+                        )
 
             if action.id in (
                 "protect", "detect", "spikyshield"
@@ -256,28 +359,28 @@ class GanonPlayer(Player):
                     * (1 - pokemon.current_hp_fraction)
                 )
 
-            if action.id in (
-                "tailwind", "trickroom",
-                "icywind", "electroweb"
-            ):
-
-                features[4] = 1
+            field_support, speed_control = field_move_value(battle, pokemon, action)
+            features[3] += field_support
+            features[4] += speed_control
+            if action.id in ("icywind", "electroweb") and features[0] > 0:
+                features[4] += 0.5
 
             if order.terastallize:
                 features[7] = 1
+
 
         elif isinstance(action, Pokemon):
 
             if self.contextual_switches:
 
                 new_danger = min(
-                    danger_level(action, opponents), 2.0
+                    danger_level(action, opponents, battle), 2.0
                 )
 
                 if pokemon and not pokemon.fainted:
 
                     old_danger = min(
-                        danger_level(pokemon, opponents), 2.0
+                        danger_level(pokemon, opponents, battle), 2.0
                     )
 
                     features[5] = old_danger - new_danger
@@ -303,10 +406,64 @@ class GanonPlayer(Player):
                 else:
 
                     features[5] = -new_threat
+            
+            if self.contextual_switches:
+
+                features[5] += switch_ability_value(
+                    pokemon,
+                    action,
+                    opponents,
+                    battle
+                )
+
+                features[5] += orb_activation_value(
+                    action, battle
+                )
+            
+           
+            
+            if self.contextual_switches:
+                features[5] += switch_field_value(battle, pokemon, action)
+
+            if self.switch_matchup_enabled:
+                features[5] += switch_offensive_value(
+                    pokemon,
+                    action,
+                    opponents,
+                    battle
+                )
+
+                features[5] += switch_entry_value(
+                    action, battle
+                )
+
+                features[5] += switch_preservation_value(
+                    pokemon,
+                    action,
+                    opponents,
+                    battle
+                )
+
+                if pokemon is not None and not pokemon.fainted:
+
+                    previous = self.recent_switches.get(
+                        battle.battle_tag, {}
+                    ).get(slot)
+
+                    features[5] += repeated_switch_value(
+                        pokemon,
+                        action,
+                        opponents,
+                        battle,
+                        previous
+                    )
 
             features[6] = 1
 
         return np.clip(features, -5, 5)
+
+
+
 
     def choose_move(self, battle):
 
@@ -319,16 +476,50 @@ class GanonPlayer(Player):
 
         combined_features = []
 
-        for order in orders:
+       
+        single_cache = {}
+        def single_features(single, slot):
+            key = (slot, single.message)
+            if key not in single_cache:
+                single_cache[key] = self.evaluate_order(battle, single, slot)
+            return single_cache[key].copy()
 
-            values = (
-                self.evaluate_order(
-                    battle, order.first_order, 0
-                )
-                + self.evaluate_order(
-                    battle, order.second_order, 1
-                )
-            )
+        for order in orders:
+            first_features = single_features(order.first_order, 0)
+            second_features = single_features(order.second_order, 1)
+
+            if self.survival_enabled:
+
+                first = battle.active_pokemon[0]
+                second = battle.active_pokemon[1]
+
+                first_action = order.first_order.order
+                second_action = order.second_order.order
+
+                if isinstance(first_action, Move):
+                    if first_action.base_power > 0 and first_features[0] > 0:
+
+                        first_features[0] *= survival_factor(
+                            battle,
+                            first,
+                            first_action,
+                            second,
+                            order.second_order
+                        )
+
+                if isinstance(second_action, Move):
+                    if second_action.base_power > 0 and second_features[0] > 0:
+
+                        second_features[0] *= survival_factor(
+                            battle,
+                            second,
+                            second_action,
+                            first,
+                            order.first_order
+                        )
+
+            values = first_features + second_features
+
 
             if self.coordination_enabled:
 
@@ -379,9 +570,129 @@ class GanonPlayer(Player):
             (gradient, battle_value(battle))
         )
 
+        if self.debug_switches:
+
+            raw_scores = features @ self.weights
+
+            for slot, active in enumerate(battle.active_pokemon):
+
+                if active is None or active.fainted:
+                    continue
+
+                if battle.force_switch[slot]:
+                    continue
+
+                switch_options = []
+                move_options = []
+
+                for i, candidate in enumerate(orders):
+
+                    single = (
+                        candidate.first_order if slot == 0
+                        else candidate.second_order
+                    )
+
+                    if isinstance(single.order, Pokemon):
+                        switch_options.append(i)
+
+                    elif isinstance(single.order, Move):
+                        move_options.append(i)
+
+                if not switch_options or not move_options:
+                    continue
+
+                best_switch = max(
+                    switch_options,
+                    key=lambda i: raw_scores[i]
+                )
+
+                best_move = max(
+                    move_options,
+                    key=lambda i: raw_scores[i]
+                )
+
+                print("\n--- DIAGNOSTICO DE CAMBIOS ---")
+                print("Combate:", battle.battle_tag)
+                print("Turno:", battle.turn)
+                print("Pokemon:", active.species)
+                print("Vida:", round(active.current_hp_fraction * 100, 2))
+
+                opponents = battle.opponent_active_pokemon
+
+                current_danger = danger_level(
+                    active, opponents, battle
+                )
+
+                switch_order = (
+                    orders[best_switch].first_order
+                    if slot == 0
+                    else orders[best_switch].second_order
+                )
+
+                replacement = switch_order.order
+
+                new_danger = danger_level(
+                    replacement, opponents, battle
+                )
+
+                print("Rivales:", [
+                    rival.species
+                    for rival in opponents
+                    if rival is not None
+                ])
+
+                print("Peligro actual:", round(current_danger, 3))
+                print("Pokemon entrante:", replacement.species)
+                print("Peligro tras cambio:", round(new_danger, 3))
+
+                print("Aportacion movimiento:",
+                      np.round(features[best_move] * self.weights, 3))
+
+                print("Aportacion cambio:",
+                      np.round(features[best_switch] * self.weights, 3))
+
+
+                print("Mejor cambio:", orders[best_switch].message)
+                print("Puntuacion:", round(raw_scores[best_switch], 3))
+
+                print("Mejor movimiento:", orders[best_move].message)
+                print("Puntuacion:", round(raw_scores[best_move], 3))
+
+                print("Decision final:", orders[choice].message)
+
+        if self.switch_matchup_enabled:
+
+            selected = orders[choice]
+
+            for slot, single in enumerate((
+                selected.first_order,
+                selected.second_order
+            )):
+
+                current = battle.active_pokemon[slot]
+
+                if current is None or current.fainted:
+                    continue
+
+                if battle.force_switch[slot]:
+                    continue
+
+                if isinstance(single.order, Pokemon):
+
+                    self.recent_switches.setdefault(
+                        battle.battle_tag, {}
+                    )[slot] = (
+                        battle.turn,
+                        current,
+                        single.order
+                    )
+
         return orders[choice]
 
     def _battle_finished_callback(self, battle):
+
+        self.recent_switches.pop(battle.battle_tag, None)
+
 
         self.games += 1
 

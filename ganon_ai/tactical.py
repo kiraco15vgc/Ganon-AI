@@ -1,6 +1,10 @@
 
 from ganon_ai.damage import damage_range
 from ganon_ai.speed import acts_first
+from ganon_ai.mechanics import effective_priority
+from ganon_ai.mechanics import priority_blocked
+from ganon_ai.items import survival_item_modifier
+from ganon_ai.items import effective_accuracy
 
 
 def knockout_probability(minimum, maximum, hp):
@@ -17,38 +21,61 @@ def knockout_probability(minimum, maximum, hp):
     return (maximum - hp) / (maximum - minimum)
 
 
-def rival_priority(rival):
 
-    priorities = [
-        move.priority
-        for move in rival.moves.values()
-        if move.base_power > 0
-    ]
+def rival_priority(pokemon, battle=None):
+
+    priorities = []
+
+    for move in pokemon.moves.values():
+
+        if move.base_power > 0:
+
+            priorities.append(
+                effective_priority(
+                    pokemon, move, battle
+                )
+            )
 
     return max(priorities, default=0)
 
 
-def knockout_before_attack(battle, pokemon, rival, move):
 
-    if rival.fainted or move.base_power <= 0:
+def knockout_before_attack(battle, attacker,
+                           defender, move):
+
+    if defender.fainted or move.base_power <= 0:
+        return 0.0
+
+    if priority_blocked(
+        attacker, defender, move, battle
+    ):
         return 0.0
 
     minimum, maximum = damage_range(
-        battle, pokemon, rival, move
+        battle, attacker, defender, move
     )
 
-    knockout = knockout_probability(
+    probability = knockout_probability(
         minimum,
         maximum,
-        rival.current_hp_fraction
+        defender.current_hp_fraction
+    )
+    probability *= survival_item_modifier(
+        defender, move, battle
     )
 
     first = acts_first(
         battle,
-        pokemon,
-        rival,
-        move.priority,
-        rival_priority(rival)
+        attacker,
+        defender,
+        effective_priority(attacker, move, battle),
+        rival_priority(defender, battle)
     )
 
-    return knockout * first * move.accuracy
+    return probability * first * effective_accuracy(
+        attacker,
+        defender,
+        move,
+        battle,
+        target_acted=False
+    )

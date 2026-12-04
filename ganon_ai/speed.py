@@ -1,5 +1,7 @@
 
 from poke_env.battle import Field, SideCondition, Status
+from ganon_ai.mechanics import ability_speed_modifier, active_ability
+from ganon_ai.items import active_item
 
 
 def speed_multiplier(stage):
@@ -25,10 +27,10 @@ def effective_speed(pokemon, battle, opponent=False):
         pokemon.boosts.get("spe", 0)
     )
 
-    if pokemon.item == "choicescarf":
+    if active_item(pokemon, battle) == "choicescarf":
         speed *= 1.5
 
-    if pokemon.ability == "quickfeet":
+    if active_ability(pokemon, battle) == "quickfeet":
 
         if pokemon.status is not None:
             speed *= 1.5
@@ -45,6 +47,8 @@ def effective_speed(pokemon, battle, opponent=False):
     if SideCondition.TAILWIND in conditions:
         speed *= 2
 
+    speed *= ability_speed_modifier(pokemon, battle)
+
     return max(1, int(speed))
 
 
@@ -57,13 +61,11 @@ def acts_first(battle, pokemon, rival,
     if move_priority < rival_priority:
         return 0.0
 
-    own_speed = effective_speed(
-        pokemon, battle
-    )
-
-    rival_speed = effective_speed(
-        rival, battle, opponent=True
-    )
+    opponent_side = getattr(battle, "opponent_active_pokemon", [])
+    own_side = getattr(battle, "active_pokemon", [])
+    reversed_sides = any(p is pokemon for p in opponent_side) or any(p is rival for p in own_side)
+    own_speed = effective_speed(pokemon, battle, opponent=reversed_sides)
+    rival_speed = effective_speed(rival, battle, opponent=not reversed_sides)
 
     if own_speed == rival_speed:
         return 0.5

@@ -16,10 +16,15 @@ INITIAL_WEIGHTS = np.array([
 ])
 
 
+
 class EvaluationPlayer(GanonPlayer):
 
     def _battle_finished_callback(self, battle):
+
+        self.recent_switches.pop(battle.battle_tag, None)
+
         self.history.pop(battle.battle_tag, None)
+
 
 
 async def evaluate(name, mode):
@@ -57,7 +62,7 @@ async def evaluate(name, mode):
 
     await ganon.battle_against(
         opponent,
-        n_battles=BATTLES
+        n_battles=5
     )
 
     wins = ganon.n_won_battles

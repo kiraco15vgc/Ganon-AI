@@ -71,3 +71,14 @@
 - Implemented support move coordination.
 - Completed 1,336 training battles.
 - Preserved previous model after candidate evaluation.
+
+## Revisión de fase 6 (hoja de ruta actual)
+
+- Recuperado el alcance de clima y terrenos, que faltaba en el ZIP de entrada.
+- Corregida la indentación de la valoración de movimientos de estado y apoyo.
+- Corregido el cálculo de velocidad cuando el atacante es el rival.
+- Incorporadas interacciones de clima/terreno en la estimación táctica; el cálculo directo conserva los multiplicadores de poke-env sin duplicarlos.
+- Añadida penalización explícita de ataques directos contra aliados.
+- Reutilizadas características de acciones individuales dentro de cada decisión doble.
+- Persistencia atómica de memoria y configuración completa; comparación no destructiva por defecto.
+- 96 pruebas offline correctas; validación en Showdown pendiente. Los 11 pesos y los contadores de 2.536 combates/1.396 victorias no se han alterado.

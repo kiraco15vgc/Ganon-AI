@@ -24,7 +24,9 @@ DEFAULT_CONFIG = {
     "contextual_switches": True,
     "contextual_moves": True,
     "tactical_enabled": True,
-    "coordination_enabled": False
+    "coordination_enabled": False,
+    "survival_enabled": False,
+    "switch_matchup_enabled": False
 }
 
 
@@ -49,6 +51,8 @@ async def evaluate(name, data, battles):
     ganon.contextual_moves = config["contextual_moves"]
     ganon.tactical_enabled = config["tactical_enabled"]
     ganon.coordination_enabled = config["coordination_enabled"]
+    ganon.survival_enabled = config["survival_enabled"]
+    ganon.switch_matchup_enabled = config["switch_matchup_enabled"]
 
     opponent = SimpleHeuristicsPlayer(
         account_configuration=AccountConfiguration(
@@ -93,9 +97,8 @@ async def main():
         BEST.read_text(encoding="utf-8")
     )
 
-    current = json.loads(
-        MEMORY.read_text(encoding="utf-8")
-    )
+    original = MEMORY.read_bytes()
+    current = json.loads(original.decode("utf-8-sig"))
 
     best["configuration"] = {
         **DEFAULT_CONFIG,
@@ -120,14 +123,16 @@ async def main():
     print(f"Mejor version: {best_rate:.2f}%")
     print(f"Candidata: {current_rate:.2f}%")
 
-    if test_mode:
-        print("Prueba finalizada. Memoria intacta.")
+    if test_mode or "--apply" not in sys.argv:
+        print("Evaluacion finalizada. Memoria intacta. --apply permite la restauracion antigua; revisa primero los resultados.")
         return
 
     date = datetime.now().strftime(
         "%Y%m%d_%H%M%S_%f"
     )
 
+    if MEMORY.read_bytes() != original:
+        raise RuntimeError("La memoria cambio durante la evaluacion; no se restaurara.")
     backup = MODELS / f"ganon_candidate_{date}.json"
 
     current["evaluation_win_rate"] = current_rate
